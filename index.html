@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Imágenes para la web — La Tribuna</title>
+<link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+  <header>
+    <h1>Imágenes para la web</h1>
+    <p class="subtitulo">La Tribuna · WebP 1800×1105, máximo 100 KB, con texturas, logo y crédito</p>
+  </header>
+
+  <main>
+    <section class="paso">
+      <div class="paso-cabeza">
+        <h2><span class="num">1</span> Generar las imágenes</h2>
+        <div class="acciones">
+          <label class="boton secundario">
+            Cargar fotos (hasta 6)
+            <input type="file" id="input-fotos" accept="image/*" multiple hidden>
+          </label>
+          <button type="button" id="btn-generar">Generar imágenes</button>
+          <button type="button" id="btn-zip-numeros" class="secundario" disabled>Descargar ZIP (1.webp, 2.webp…)</button>
+          <button type="button" id="btn-limpiar" class="peligro">Empezar de nuevo</button>
+        </div>
+      </div>
+      <p class="ayuda">Arrastre la foto en cada vista previa para reencuadrarla y use el zoom si hace falta. El crédito sale abajo a la izquierda tal como lo escriba.</p>
+      <div id="slots" class="slots"></div>
+      <p id="estado-1" class="estado"></p>
+    </section>
+
+    <section class="paso">
+      <div class="paso-cabeza">
+        <h2><span class="num">2</span> Renombrar con los slugs</h2>
+        <div class="acciones">
+          <label class="boton secundario">
+            Agregar otras imágenes
+            <input type="file" id="input-extras" accept="image/*" multiple hidden>
+          </label>
+          <button type="button" id="btn-guardar-carpeta">Guardar en la carpeta de Drive</button>
+          <button type="button" id="btn-cambiar-carpeta" class="secundario">Cambiar carpeta</button>
+          <button type="button" id="btn-zip-slugs" class="secundario">Descargar ZIP con slugs</button>
+        </div>
+      </div>
+      <p class="ayuda">Las imágenes generadas quedan guardadas en este navegador, así que puede volver más tarde con los slugs. Puede escribir cada slug en su fila o pegar abajo las dos columnas del Excel (nombre y slug), o solo los slugs, uno por línea y en orden.</p>
+      <div class="pegar">
+        <textarea id="input-pegar" rows="4" placeholder="1&#9;cajas-flores-importadas-inspeccion-miami&#10;2&#9;cultivo-arroz-tolima-cientificos-ciat"></textarea>
+        <button type="button" id="btn-pegar" class="secundario">Aplicar slugs pegados</button>
+      </div>
+      <table class="tabla">
+        <thead><tr><th></th><th>Nombre actual</th><th>Slug</th><th>Nombre final</th><th></th></tr></thead>
+        <tbody id="filas"></tbody>
+      </table>
+      <p id="carpeta-actual" class="ayuda"></p>
+      <p id="estado-2" class="estado"></p>
+    </section>
+  </main>
+
+  <script>document.write('<script src="js/zip.js?v=' + Date.now() + '"><\/script>');</script>
+  <script>document.write('<script src="js/app.js?v=' + Date.now() + '"><\/script>');</script>
+</body>
+</html>
