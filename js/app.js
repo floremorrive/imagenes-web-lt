@@ -59,9 +59,12 @@ const idb = (() => {
 
 // ---------- Estado ----------
 function slotVacio() {
-  return { foto: null, fotoNombre: '', credito: 'Foto: ', zoom: 1, fx: 0.5, fy: 0.5, blob: null, url: null, kb: 0, sucio: false, slug: '' };
+  return { foto: null, fotoNombre: '', credito: 'Foto: ', zoom: 1, fx: 0.5, fy: 0.5, blob: null, url: null, kb: 0, sucio: false, slug: '', ext: '.webp' };
 }
 const slots = Array.from({ length: NUM_SLOTS }, slotVacio);
+// Filas fijas del paso 2, en el orden del Excel slugsLT.xlsx.
+const NOMBRES_FIJOS = ['miniatura-negra', 'miniatura-roja', 'portada'];
+const fijas = NOMBRES_FIJOS.map((base) => ({ base, blob: null, url: null, ext: '', slug: '' }));
 let extras = [];
 let siguienteExtra = 1;
 
@@ -74,7 +77,8 @@ function guardarPronto() {
 async function guardarEstado() {
   try {
     await idb.set('estado', {
-      slots: slots.map((s) => ({ credito: s.credito, slug: s.slug, blob: s.blob, kb: s.kb, fotoNombre: s.fotoNombre })),
+      slots: slots.map((s) => ({ credito: s.credito, slug: s.slug, blob: s.blob, kb: s.kb, fotoNombre: s.fotoNombre, ext: s.ext })),
+      fijas: fijas.map((f) => ({ base: f.base, blob: f.blob, ext: f.ext, slug: f.slug })),
       extras: extras.map((e) => ({ id: e.id, nombre: e.nombre, blob: e.blob, slug: e.slug })),
     });
   } catch (err) {
@@ -92,7 +96,14 @@ async function restaurarEstado() {
     s.credito = g.credito ?? s.credito;
     s.slug = g.slug || '';
     s.fotoNombre = g.fotoNombre || '';
+    s.ext = g.ext || '.webp';
     if (g.blob) { s.blob = g.blob; s.url = URL.createObjectURL(g.blob); s.kb = g.kb || g.blob.size / 1024; }
+  });
+  (guardado.fijas || []).forEach((g) => {
+    const f = fijas.find((x) => x.base === g.base);
+    if (!f) return;
+    f.slug = g.slug || '';
+    if (g.blob) { f.blob = g.blob; f.ext = g.ext || extension(g.blob.name || '') || '.webp'; f.url = URL.createObjectURL(g.blob); }
   });
   extras = (guardado.extras || []).map((e) => ({ ...e, url: URL.createObjectURL(e.blob) }));
   siguienteExtra = extras.reduce((m, e) => Math.max(m, e.id), 0) + 1;
@@ -403,6 +414,7 @@ document.getElementById('btn-generar').addEventListener('click', async () => {
       s.url = URL.createObjectURL(blob);
       s.kb = blob.size / 1024;
       s.q = q;
+      s.ext = '.webp';
       s.sucio = false;
       infoTarjeta(i);
       tarjetas[i].bajar.disabled = false;
@@ -423,7 +435,7 @@ function actualizarZipNumeros() {
 }
 
 document.getElementById('btn-zip-numeros').addEventListener('click', async () => {
-  const archivos = slots.map((s, i) => ({ nombre: `${i + 1}.webp`, blob: s.blob })).filter((a) => a.blob);
+  const archivos = slots.map((s, i) => ({ nombre: `${i + 1}${s.ext || '.webp'}`, blob: s.blob })).filter((a) => a.blob);
   descargar(await crearZip(archivos), 'imagenes-lt.zip');
 });
 
@@ -437,88 +449,181 @@ document.getElementById('btn-limpiar').addEventListener('click', async () => {
   });
   extras.forEach((e) => URL.revokeObjectURL(e.url));
   extras = [];
+  fijas.forEach((f) => { if (f.url) URL.revokeObjectURL(f.url); Object.assign(f, { blob: null, url: null, ext: '', slug: '' }); });
   await idb.del('estado');
   pintarFilas();
   actualizarZipNumeros();
   el1.textContent = '';
-  el2.textContent = '';
+  avisar('');
 });
 
-// ---------- Paso 2: filas ----------
+// ---------- Paso 2: tabla fija como el Excel ----------
 const cuerpo = document.getElementById('filas');
+const elCarpeta = document.getElementById('carpeta-actual');
+const puedeCarpeta = typeof window.showDirectoryPicker === 'function';
 
+function avisar(texto, bien = false) {
+  el2.hidden = !texto;
+  el2.textContent = texto || '';
+  el2.classList.toggle('bien', !!bien);
+  if (texto) el2.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+// Orden: miniatura-negra, miniatura-roja, portada, 1…6 y luego las que agregue.
 function filas() {
-  const deSlots = slots
-    .map((s, i) => ({ clave: `s${i}`, nombre: `${i + 1}.webp`, obj: s }))
-    .filter((f) => f.obj.blob);
-  const deExtras = extras.map((e) => ({ clave: `e${e.id}`, nombre: e.nombre, obj: e }));
-  return [...deSlots, ...deExtras].map((f) => ({ ...f, blob: f.obj.blob, url: f.obj.url }));
+  const deFijas = fijas.map((f) => ({ tipo: 'fija', base: f.base, obj: f, blob: f.blob, url: f.url, ext: f.ext }));
+  const deSlots = slots.map((s, i) => ({ tipo: 'slot', i, base: String(i + 1), obj: s, blob: s.blob, url: s.url, ext: s.ext || '.webp' }));
+  const deExtras = extras.map((e) => ({ tipo: 'extra', base: sinExtension(e.nombre), obj: e, blob: e.blob, url: e.url, ext: extension(e.nombre) }));
+  return [...deFijas, ...deSlots, ...deExtras];
 }
 
 function evaluar(lista) {
   const cuenta = {};
   lista.forEach((f) => {
     const slug = limpiarSlug(f.obj.slug);
-    f.slug = slug;
-    f.final = slug ? `${slug}${extension(f.nombre)}` : '';
+    f.final = slug ? `${slug}${f.ext || '.webp'}` : '';
     f.error = '';
-    if (f.obj.slug && !slug) f.error = 'El slug no tiene letras ni números.';
+    if (f.obj.slug && f.obj.slug.trim() && !slug) f.error = 'El slug no tiene letras ni números.';
     else if (RESERVADOS.has(slug)) f.error = `"${slug}" es un nombre reservado por Windows.`;
-    if (f.final) cuenta[f.final] = (cuenta[f.final] || 0) + 1;
+    if (f.final && f.blob) cuenta[f.final] = (cuenta[f.final] || 0) + 1;
   });
-  lista.forEach((f) => { if (f.final && cuenta[f.final] > 1) f.error = 'Hay otro archivo con este mismo nombre.'; });
+  lista.forEach((f) => { if (f.final && f.blob && cuenta[f.final] > 1) f.error = 'Otra imagen tiene este mismo nombre.'; });
   return lista;
+}
+
+function textoFinal(f) {
+  if (f.error) return f.error;
+  if (!f.final) return '—';
+  return f.blob ? f.final : `${f.final} (falta la imagen)`;
+}
+
+function cargarEnFila(f, file) {
+  const ext = extension(file.name) || '.webp';
+  if (f.tipo === 'slot') {
+    const s = slots[f.i];
+    if (s.url) URL.revokeObjectURL(s.url);
+    Object.assign(s, { blob: file, url: URL.createObjectURL(file), kb: file.size / 1024, ext, fotoNombre: file.name, q: null, sucio: false });
+    pintarTarjeta(f.i);
+    actualizarZipNumeros();
+  } else {
+    if (f.obj.url) URL.revokeObjectURL(f.obj.url);
+    Object.assign(f.obj, { blob: file, url: URL.createObjectURL(file), ext });
+  }
+  pintarFilas();
+  guardarEstado();
+}
+
+function botonArchivo(texto, alElegir) {
+  const lab = document.createElement('label');
+  lab.className = 'boton secundario mini';
+  lab.textContent = texto;
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/*';
+  inp.hidden = true;
+  inp.addEventListener('change', () => { if (inp.files[0]) alElegir(inp.files[0]); inp.value = ''; });
+  lab.appendChild(inp);
+  return lab;
+}
+
+function botonMini(texto, accion) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'mini peligro';
+  b.textContent = texto;
+  b.addEventListener('click', accion);
+  return b;
+}
+
+// Pegar varias líneas: si traen dos columnas (nombre y slug) se emparejan por nombre;
+// si es una sola columna, se llenan hacia abajo desde la fila donde se pegó.
+function aplicarPegado(texto, desde) {
+  const lista = filas();
+  const lineas = texto.replace(/\r/g, '').split('\n');
+  while (lineas.length && !lineas[lineas.length - 1].trim()) lineas.pop();
+  const dosColumnas = lineas.some((l) => l.includes('\t'));
+  const sinPareja = [];
+  if (dosColumnas) {
+    for (const l of lineas) {
+      const [nombre = '', slug = ''] = l.split('\t').map((x) => x.trim());
+      if (!nombre || (nombre.toLowerCase() === 'nombre' && slug.toLowerCase() === 'slug')) continue;
+      const fila = lista.find((f) => f.base.toLowerCase() === sinExtension(nombre).toLowerCase());
+      if (fila) fila.obj.slug = slug; else sinPareja.push(nombre);
+    }
+  } else {
+    lineas.forEach((l, k) => { if (lista[desde + k]) lista[desde + k].obj.slug = l.trim(); });
+    if (lineas.length > lista.length - desde) sinPareja.push(`${lineas.length - (lista.length - desde)} slug(s) de más`);
+  }
+  pintarFilas();
+  guardarEstado();
+  avisar(sinPareja.length ? `No encontré fila para: ${sinPareja.join(', ')}.` : '');
 }
 
 function pintarFilas() {
   const lista = evaluar(filas());
   cuerpo.innerHTML = '';
-  if (!lista.length) {
-    cuerpo.innerHTML = '<tr class="vacia"><td colspan="5">Aquí aparecen las imágenes generadas en el paso 1 y las que agregue.</td></tr>';
-    return;
-  }
-  lista.forEach((f) => {
+  lista.forEach((f, idx) => {
     const tr = document.createElement('tr');
+    if (!f.blob) tr.classList.add('sin-imagen');
     tr.innerHTML = `
-      <td class="mini-img"><img alt=""></td>
+      <td class="mini-img"></td>
       <td class="nom"></td>
-      <td><input type="text" class="i-slug" placeholder="slug-de-la-nota"></td>
+      <td><input type="text" class="i-slug" placeholder="pegue aquí el slug"></td>
       <td class="final"></td>
-      <td></td>`;
-    tr.querySelector('img').src = f.url;
-    tr.querySelector('.nom').textContent = f.nombre;
+      <td class="acciones-fila"></td>`;
+    const celdaImg = tr.querySelector('.mini-img');
+    if (f.blob) { const img = document.createElement('img'); img.src = f.url; img.alt = ''; celdaImg.appendChild(img); }
+    else celdaImg.innerHTML = '<div class="sin-img"></div>';
+    tr.querySelector('.nom').textContent = f.blob ? `${f.base}${f.ext}` : `${f.base} (sin imagen)`;
+
     const input = tr.querySelector('.i-slug');
     input.value = f.obj.slug || '';
     const celdaFinal = tr.querySelector('.final');
     const pintarFinal = () => {
-      const [g] = evaluar([{ ...f }]);
-      celdaFinal.textContent = g.error || g.final || '—';
+      const g = evaluar(filas())[idx];
+      celdaFinal.textContent = textoFinal(g);
       celdaFinal.classList.toggle('error', !!g.error);
+      celdaFinal.classList.toggle('gris', !g.error && !g.blob);
     };
     input.addEventListener('input', () => { f.obj.slug = input.value; pintarFinal(); guardarPronto(); });
     input.addEventListener('change', pintarFilas);
-    celdaFinal.textContent = f.error || f.final || '—';
+    input.addEventListener('paste', (e) => {
+      const t = e.clipboardData.getData('text');
+      if (!/[\n\t]/.test(t.replace(/[\r\n]+$/, ''))) return;
+      e.preventDefault();
+      aplicarPegado(t, idx);
+    });
+    celdaFinal.textContent = textoFinal(f);
     celdaFinal.classList.toggle('error', !!f.error);
-    if (f.clave.startsWith('e')) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'mini peligro';
-      b.textContent = 'Quitar';
-      b.addEventListener('click', () => {
+    celdaFinal.classList.toggle('gris', !f.error && !f.blob);
+
+    const acc = tr.querySelector('.acciones-fila');
+    if (f.tipo === 'fija') {
+      acc.appendChild(botonArchivo(f.blob ? 'Cambiar' : 'Cargar', (file) => cargarEnFila(f, file)));
+      if (f.blob) acc.appendChild(botonMini('Quitar', () => {
+        URL.revokeObjectURL(f.obj.url);
+        Object.assign(f.obj, { blob: null, url: null, ext: '' });
+        pintarFilas(); guardarEstado();
+      }));
+    } else if (f.tipo === 'slot') {
+      if (!slots[f.i].foto) acc.appendChild(botonArchivo(f.blob ? 'Cambiar' : 'Cargar', (file) => cargarEnFila(f, file)));
+    } else {
+      acc.appendChild(botonMini('Quitar', () => {
         extras = extras.filter((e) => e !== f.obj);
         URL.revokeObjectURL(f.url);
-        pintarFilas();
-        guardarEstado();
-      });
-      tr.lastElementChild.appendChild(b);
+        pintarFilas(); guardarEstado();
+      }));
     }
     cuerpo.appendChild(tr);
   });
 }
 
-document.getElementById('input-extras').addEventListener('change', async (e) => {
+document.getElementById('input-extras').addEventListener('change', (e) => {
   for (const f of e.target.files) {
     if (!f.type.startsWith('image/')) continue;
+    const base = sinExtension(f.name).toLowerCase();
+    const fija = filas().find((x) => x.tipo !== 'extra' && x.base.toLowerCase() === base);
+    if (fija) { cargarEnFila(fija, f); continue; }
     extras.push({ id: siguienteExtra++, nombre: f.name, blob: f, url: URL.createObjectURL(f), slug: '' });
   }
   e.target.value = '';
@@ -526,53 +631,34 @@ document.getElementById('input-extras').addEventListener('change', async (e) => 
   guardarEstado();
 });
 
-document.getElementById('btn-pegar').addEventListener('click', () => {
-  const texto = document.getElementById('input-pegar').value;
-  const lista = filas();
-  const lineas = texto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  let enOrden = 0;
-  const sinPareja = [];
-  for (const linea of lineas) {
-    const partes = linea.split(/\t|;/).map((p) => p.trim());
-    if (partes.length >= 2 && partes[1]) {
-      const [nombre, slug] = partes;
-      if (nombre.toLowerCase() === 'nombre' && slug.toLowerCase() === 'slug') continue;
-      const fila = lista.find((f) => sinExtension(f.nombre).toLowerCase() === sinExtension(nombre).toLowerCase());
-      if (fila) fila.obj.slug = slug; else sinPareja.push(nombre);
-    } else if (enOrden < lista.length) {
-      lista[enOrden++].obj.slug = partes[0];
-    }
-  }
-  pintarFilas();
-  guardarEstado();
-  el2.textContent = sinPareja.length ? `No encontré estas imágenes: ${sinPareja.join(', ')}.` : 'Slugs aplicados.';
-});
-
 function listasParaGuardar() {
   const lista = evaluar(filas());
-  const errores = lista.filter((f) => f.error).map((f) => `${f.nombre}: ${f.error}`);
-  const sinSlug = lista.filter((f) => !f.final && !f.error).map((f) => f.nombre);
-  const listas = lista.filter((f) => f.final && !f.error);
-  return { lista, listas, errores, sinSlug };
+  return {
+    listas: lista.filter((f) => f.blob && f.final && !f.error),
+    errores: lista.filter((f) => f.blob && f.error).map((f) => `${f.base}: ${f.error}`),
+    sinSlug: lista.filter((f) => f.blob && !f.final && !f.error).map((f) => `${f.base}${f.ext}`),
+    sinImagen: lista.filter((f) => !f.blob && f.final).map((f) => f.base),
+  };
 }
 
-function resumen({ errores, sinSlug }, hechas) {
+function resumen(r, hechas) {
   const out = [...hechas];
-  if (sinSlug.length) out.push(`Sin slug, se omitieron: ${sinSlug.join(', ')}.`);
-  if (errores.length) out.push(`Con error, se omitieron:\n  ${errores.join('\n  ')}`);
+  if (r.sinSlug.length) out.push(`Sin slug, no se guardaron: ${r.sinSlug.join(', ')}.`);
+  if (r.sinImagen.length) out.push(`Tienen slug pero no imagen: ${r.sinImagen.join(', ')}.`);
+  if (r.errores.length) out.push(`Con error, no se guardaron:\n  ${r.errores.join('\n  ')}`);
   return out.join('\n');
 }
 
+const SIN_LISTAS = 'Ninguna imagen tiene slug todavía. Pegue los slugs en la columna Slug y vuelva a pulsar el botón.';
+
 document.getElementById('btn-zip-slugs').addEventListener('click', async () => {
   const r = listasParaGuardar();
-  if (!r.listas.length) { el2.textContent = resumen(r, ['No hay imágenes con slug.']); return; }
+  if (!r.listas.length) { avisar(resumen(r, [SIN_LISTAS])); return; }
   descargar(await crearZip(r.listas.map((f) => ({ nombre: f.final, blob: f.blob }))), 'imagenes-lt-slugs.zip');
-  el2.textContent = resumen(r, [`ZIP con ${r.listas.length} imagen${r.listas.length === 1 ? '' : 'es'}.`]);
+  avisar(resumen(r, [`Se descargó imagenes-lt-slugs.zip con ${r.listas.length} imagen${r.listas.length === 1 ? '' : 'es'}. Descomprímalo en la carpeta Imagenes-subirLT.`]), true);
 });
 
-// Guardar directo en una carpeta (Chrome y Edge). La carpeta queda recordada.
-const elCarpeta = document.getElementById('carpeta-actual');
-
+// Guardar directo en una carpeta (solo Chrome y Edge). La carpeta queda recordada.
 async function pedirCarpeta() {
   const h = await window.showDirectoryPicker({ id: 'lt-imagenes-subir', mode: 'readwrite' });
   await idb.set('carpeta', h);
@@ -594,15 +680,22 @@ async function existe(carpeta, nombre) {
   try { await carpeta.getFileHandle(nombre); return true; } catch (err) { return false; }
 }
 
+function explicarError(err) {
+  if (err.name === 'AbortError') return 'Cerró la ventana sin escoger carpeta. No se guardó nada.';
+  if (err.name === 'SecurityError') return 'El navegador no dejó abrir la ventana de carpetas. Vuelva a pulsar el botón.';
+  if (err.name === 'NotAllowedError') return 'No se dio permiso para escribir en la carpeta. Vuelva a pulsar el botón y acepte "Editar archivos" o "Guardar cambios".';
+  return `No se pudo usar la carpeta (${err.name}: ${err.message}). Use "Descargar ZIP con slugs".`;
+}
+
 document.getElementById('btn-guardar-carpeta').addEventListener('click', async () => {
-  if (!window.showDirectoryPicker) {
-    el2.textContent = 'Este navegador no puede guardar en carpetas. Use Chrome o Edge, o descargue el ZIP.';
+  if (!puedeCarpeta) {
+    avisar('Este navegador no permite guardar en carpetas. Abra la página en Google Chrome o Microsoft Edge, o use "Descargar ZIP con slugs".');
     return;
   }
   const r = listasParaGuardar();
-  if (!r.listas.length) { el2.textContent = resumen(r, ['No hay imágenes con slug.']); return; }
+  if (!r.listas.length) { avisar(resumen(r, [SIN_LISTAS])); return; }
   let carpeta;
-  try { carpeta = await carpetaConPermiso(); } catch (err) { if (err.name !== 'AbortError') el2.textContent = err.message; return; }
+  try { carpeta = await carpetaConPermiso(); } catch (err) { avisar(explicarError(err)); return; }
   const hechas = [];
   let reemplazadas = 0;
   for (const f of r.listas) {
@@ -613,18 +706,19 @@ document.getElementById('btn-guardar-carpeta').addEventListener('click', async (
       await w.write(f.blob);
       await w.close();
       if (habia) reemplazadas++;
-      hechas.push(`${habia ? 'Reemplazada' : 'Copiada'}: ${f.nombre} → ${f.final}`);
+      hechas.push(`${habia ? 'Reemplazada' : 'Copiada'}: ${f.base}${f.ext} → ${f.final}`);
     } catch (err) {
-      r.errores.push(`${f.nombre}: ${err.message}`);
+      r.errores.push(`${f.base}: ${explicarError(err)}`);
     }
   }
-  hechas.push(`En ${carpeta.name}: ${hechas.length} imagen${hechas.length === 1 ? '' : 'es'}, ${reemplazadas} reemplazada${reemplazadas === 1 ? '' : 's'}. Drive las sube cuando sincronice.`);
-  el2.textContent = resumen(r, hechas);
+  const n = hechas.length;
+  hechas.push(`En la carpeta ${carpeta.name}: ${n} imagen${n === 1 ? '' : 'es'}, ${reemplazadas} reemplazada${reemplazadas === 1 ? '' : 's'}. Drive las sube cuando sincronice.`);
+  avisar(resumen(r, hechas), n > 0 && !r.errores.length);
 });
 
 document.getElementById('btn-cambiar-carpeta').addEventListener('click', async () => {
-  if (!window.showDirectoryPicker) { el2.textContent = 'Este navegador no puede guardar en carpetas. Use Chrome o Edge.'; return; }
-  try { await pedirCarpeta(); } catch (err) { if (err.name !== 'AbortError') el2.textContent = err.message; }
+  if (!puedeCarpeta) { avisar('Este navegador no permite guardar en carpetas. Use Chrome o Edge.'); return; }
+  try { await pedirCarpeta(); avisar(''); } catch (err) { avisar(explicarError(err)); }
 });
 
 // ---------- Inicio ----------
@@ -634,8 +728,14 @@ document.getElementById('btn-cambiar-carpeta').addEventListener('click', async (
   slots.forEach((_, i) => pintarTarjeta(i));
   pintarFilas();
   actualizarZipNumeros();
+  if (!puedeCarpeta) {
+    elCarpeta.textContent = 'Este navegador no permite guardar en carpetas: abra la página en Chrome o Edge, o use el ZIP.';
+    return;
+  }
   try {
     const h = await idb.get('carpeta');
-    elCarpeta.textContent = h ? `Carpeta de destino: ${h.name}` : 'La primera vez que guarde, escoja la carpeta Imagenes-subirLT de Drive. El navegador la recuerda.';
+    elCarpeta.textContent = h
+      ? `Carpeta de destino: ${h.name}`
+      : 'La primera vez que pulse "Guardar en la carpeta de Drive" se abre una ventana: busque la unidad J:, entre a Notas LT, seleccione Imagenes-subirLT y pulse "Seleccionar carpeta". El navegador la recuerda.';
   } catch (err) { /* sin IndexedDB */ }
 })();

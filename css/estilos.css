@@ -80,4 +80,11 @@ input[type="text"], textarea {
 .tabla td.final.error { color: #b00020; }
 .tabla .vacia td { color: #888; text-align: center; padding: 18px; }
 
+.aviso-caja { background: #f6ece9; border: 1px solid #e3c9c2; border-radius: 6px; padding: 10px 12px; margin-top: 12px; }
+.aviso-caja.bien { background: #edf5ee; border-color: #c4dfc7; }
+.tabla td.mini-img .sin-img { width: 80px; aspect-ratio: 1800/1105; border-radius: 3px; background: #ece9e4; border: 1px dashed var(--borde); }
+.tabla tr.sin-imagen .nom { color: #999; }
+.tabla td.acciones-fila { white-space: nowrap; }
+.tabla td.final.gris { color: #999; }
 .estado { min-height: 18px; font-size: 13px; color: #444; margin: 12px 0 0; white-space: pre-line; }
+.tabla .i-slug { min-width: 300px; }

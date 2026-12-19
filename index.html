@@ -44,17 +44,13 @@
           <button type="button" id="btn-zip-slugs" class="secundario">Descargar ZIP con slugs</button>
         </div>
       </div>
-      <p class="ayuda">Las imágenes generadas quedan guardadas en este navegador, así que puede volver más tarde con los slugs. Puede escribir cada slug en su fila o pegar abajo las dos columnas del Excel (nombre y slug), o solo los slugs, uno por línea y en orden.</p>
-      <div class="pegar">
-        <textarea id="input-pegar" rows="4" placeholder="1&#9;cajas-flores-importadas-inspeccion-miami&#10;2&#9;cultivo-arroz-tolima-cientificos-ciat"></textarea>
-        <button type="button" id="btn-pegar" class="secundario">Aplicar slugs pegados</button>
-      </div>
+      <p id="estado-2" class="estado aviso-caja" hidden></p>
+      <p id="carpeta-actual" class="ayuda"></p>
+      <p class="ayuda">Las imágenes 1 a 6 llegan solas desde el paso 1. Para la portada y las miniaturas pulse "Cargar". Pegue los slugs en la columna Slug: si pega varios a la vez, se llenan hacia abajo desde la fila donde pegó, en el orden de la tabla. Todo queda guardado en este navegador.</p>
       <table class="tabla">
-        <thead><tr><th></th><th>Nombre actual</th><th>Slug</th><th>Nombre final</th><th></th></tr></thead>
+        <thead><tr><th></th><th>Nombre</th><th>Slug</th><th>Nombre final</th><th></th></tr></thead>
         <tbody id="filas"></tbody>
       </table>
-      <p id="carpeta-actual" class="ayuda"></p>
-      <p id="estado-2" class="estado"></p>
     </section>
   </main>
 
